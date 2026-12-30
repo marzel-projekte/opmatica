@@ -26,6 +26,8 @@ import net.minecraft.block.FluidBlock;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityPose;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.fluid.FluidState;
 import net.minecraft.item.ItemStack;
@@ -53,6 +55,7 @@ import net.minecraft.server.network.ConnectedClientData;
 import net.minecraft.text.Text;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.GameMode;
@@ -218,6 +221,20 @@ public final class Living {
         join();
         player.getAbilities().flying = flying;
         player.sendAbilitiesUpdate();
+    }
+
+    /** Not as a step of the player, because Minecraft refuses one that ends below a ceiling under which they have to crouch. */
+    public void moveTo(Vec3d place) {
+        place(player, place);
+        player.networkHandler.syncWithPlayerPosition();
+    }
+
+    /** Moves a player, who crouches at once where the ceiling is low, because they would be inside of it otherwise. */
+    public static void place(PlayerEntity player, Vec3d place) {
+        player.setVelocity(Vec3d.ZERO);
+        player.refreshPositionAndAngles(place, player.getYaw(), player.getPitch());
+        Box standing = player.getDimensions(EntityPose.STANDING).getBoxAt(place).contract(1.0E-5);
+        if (!player.isSpectator() && !player.getEntityWorld().isSpaceEmpty(player, standing)) player.setPose(EntityPose.CROUCHING);
     }
 
     /** Something that the player does. */

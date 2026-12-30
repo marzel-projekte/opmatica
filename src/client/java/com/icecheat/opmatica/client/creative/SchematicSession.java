@@ -29,7 +29,6 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.input.KeyboardInput;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.network.ClientPlayerInteractionManager;
@@ -195,7 +194,7 @@ final class SchematicSession implements BuildTools.Site, RoomSite {
         interaction = new ClientPlayerInteractionManager(client, network);
         player = new SchematicPlayer(client, world, network);
         player.setId(living == null ? client.player.getId() : living.playerId());
-        player.input = new KeyboardInput(client.options);
+        player.input = new Elevator(client.options, player, this::moveTo);
         player.setPermissions(LeveledPermissionPredicate.OWNERS);
         player.getAttributeInstance(EntityAttributes.BLOCK_INTERACTION_RANGE).setBaseValue(REACH);
         player.getAttributeInstance(EntityAttributes.ENTITY_INTERACTION_RANGE).setBaseValue(REACH);
@@ -389,9 +388,17 @@ final class SchematicSession implements BuildTools.Site, RoomSite {
     /** @param place relative to the anchor */
     void visit(Vec3d place) {
         Vec3d target = anchor().add(place);
-        player.setVelocity(Vec3d.ZERO);
-        player.refreshPositionAndAngles(target, player.getYaw(), player.getPitch());
+        if (!moveTo(target)) Living.place(player, target);
         setFlying(true);
+    }
+
+    /** Returns false when nothing happens, because the living world cannot take it at the moment. */
+    private boolean moveTo(Vec3d place) {
+        // What the player did before would only arrive afterwards and bring them back.
+        if (living != null && (isWorking() || !living.isReady())) return false;
+        Living.place(player, place);
+        if (living != null) living.moveTo(place);
+        return true;
     }
 
     // ---- In place of a server --------------------------------------------------------------------------------

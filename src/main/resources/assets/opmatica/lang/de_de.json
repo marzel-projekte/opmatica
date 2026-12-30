@@ -490,6 +490,7 @@
   "opmatica.ui.creative.worldedit.unusable": "Deine WorldEdit-Version passt nicht zu OPMatica. Getestet ist 7.4.2.",
   "opmatica.ui.creative.confirm_title": "Stehst du an einem sicheren Ort?",
   "opmatica.ui.creative.confirm_text": "Deine Figur bleibt in der Welt stehen, während du in der Schematic baust. Monster oder andere Spieler können sie angreifen. Stirbt sie, kannst du deine Items verlieren, zum Beispiel in der Farmwelt. Geh vorher am besten auf dein Grundstück.",
+  "opmatica.ui.creative.floor": "Etage: %s",
   "opmatica.ui.creative.too_big": "Die Schematic würde zu groß werden",
   "opmatica.ui.creative.working": "Die Änderung wird gemacht …",
   "opmatica.ui.tape.name": "Maßband",

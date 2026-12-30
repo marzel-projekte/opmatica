@@ -490,6 +490,7 @@
   "opmatica.ui.creative.worldedit.unusable": "Your version of WorldEdit does not fit OPMatica. Version 7.4.2 is tested.",
   "opmatica.ui.creative.confirm_title": "Are you in a safe place?",
   "opmatica.ui.creative.confirm_text": "Your character stays in the world while you build inside the schematic. Monsters or other players can attack it. If it dies, you can lose your items, for example in a farm world. It is best to go to your own plot first.",
+  "opmatica.ui.creative.floor": "Floor: %s",
   "opmatica.ui.creative.too_big": "The schematic would get too big",
   "opmatica.ui.creative.working": "The change is being made …",
   "opmatica.ui.tape.name": "Measuring Tape",

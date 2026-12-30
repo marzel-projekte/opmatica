@@ -214,7 +214,7 @@ public final class CreativeMode {
     /** Loads what the first visit needs. Not for the main thread. */
     public static void loadClasses() {
         ClassLoading.load(SchematicSession.class, SchematicNetwork.class, SchematicConnection.class, SchematicPlayer.class, ChunkFeed.class, FluidFlow.class, ChunkLight.class,
-                SchematicSpace.class, SchematicSpace.Piece.class, SchematicSpace.Snapshot.class, ChunkFeed.Content.class, SavedEntities.class, GameModes.class, MeasuringTape.class, Creative.class, History.class,
+                SchematicSpace.class, SchematicSpace.Piece.class, SchematicSpace.Snapshot.class, ChunkFeed.Content.class, SavedEntities.class, GameModes.class, MeasuringTape.class, Elevator.class, Creative.class, History.class,
                 // Mobs of the schematic, of which there are none on most servers.
                 VillagerTaskListProvider.class, CamelBrain.class, GoalSelector.class, LandPathNodeMaker.class, WaterPathNodeMaker.class, PathNodeNavigator.class,
                 VillagerGossips.class, TradeOfferList.class, NbtReadView.class, MapState.class, DisplayEntity.class);
