@@ -1,0 +1,30 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.icecheat.opmatica.mixin.client",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "BlockItemMixin",
+    "ClientChunkManagerMixin",
+    "ClientPlayNetworkHandlerAccessor",
+    "ClientWorldMixin",
+    "ConfigBooleanMixin",
+    "EasyPlaceFailMixin",
+    "FlowableFluidMixin",
+    "GameOptionsAccessor",
+    "GameRendererMixin",
+    "KeyboardMixin",
+    "MinecraftClientAccessor",
+    "MinecraftClientMixin",
+    "MinecraftServerAccessor",
+    "MouseMixin",
+    "NamedEntryListAccessor",
+    "NeighborUpdaterMixin",
+    "ParticleManagerMixin",
+    "PlayerInteractEntityC2SPacketAccessor",
+    "ScreenMixin",
+    "ServerEntityManagerAccessor",
+    "ServerWorldAccessor",
+    "TextDisplayEntityAccessor"
+  ]
+}

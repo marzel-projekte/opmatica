@@ -1,0 +1,10 @@
+{
+  "providers": [
+    {
+      "type": "ttf",
+      "file": "opmatica:opmatica_semibold.ttf",
+      "size": 36.0,
+      "oversample": 1.0
+    }
+  ]
+}

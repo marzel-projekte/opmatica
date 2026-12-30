@@ -1,0 +1,22 @@
+OPMatica
+Copyright (C) 2026 Icecheat and contributors
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License, version 3, as published by the Free Software Foundation. It comes without any warranty. The full text is in
+gpl-3.0.txt. The source code is published together with this version on https://modrinth.com/mod/opmatica
+
+Parts by others:
+
+MapartCraft by rebane2001, SelfAdjointOperator and contributors, GNU General Public License version 3
+https://github.com/rebane2001/mapartcraft
+The colour matching, the dithering, the arrangement of the blocks and the list of colours and blocks of the Mapart
+Studio were translated from JavaScript to Java for OPMatica in December 2026. Newer blocks were added to the list.
+
+libwebp by Google Inc., BSD licence (libwebp_bsd.txt)
+https://chromium.googlesource.com/webm/libwebp
+The WebP reader follows this library and uses its probability tables.
+
+The icon of OPMatica (assets/opmatica/icon.png) by restinslices, used with permission under the GNU General Public License
+version 3.
+
+Inter (SIL Open Font License 1.1) and Lucide (ISC and MIT License): see the folder font/license.

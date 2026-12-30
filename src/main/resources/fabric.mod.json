@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "opmatica",
+  "version": "${version}",
+  "name": "OPMatica",
+  "description": "",
+  "authors": ["Icecheat"],
+  "contributors": ["restinslices"],
+  "contact": {},
+  "license": "GPL-3.0-only",
+  "icon": "assets/opmatica/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.icecheat.opmatica.client.OPMaticaClient"
+    ],
+    "main": [
+      "com.icecheat.opmatica.OPMatica"
+    ]
+  },
+  "mixins": [
+    "opmatica.main.mixins.json",
+    {
+      "config": "opmatica.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.18.4",
+    "fabric-api": "*",
+    "minecraft": "1.21.11",
+    "litematica": "*",
+    "malilib": "*"
+  },
+  "custom": {
+    "opmatica:build": ${build}
+  },
+  "suggests": {
+    "worldedit": ">=7.4.0"
+  }
+}

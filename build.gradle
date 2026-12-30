@@ -1,0 +1,158 @@
+plugins {
+    id 'fabric-loom' version '1.15-SNAPSHOT'
+    id 'maven-publish'
+}
+
+version = project.mod_version
+group = project.maven_group
+
+// Decides which jar is newer, because the version number can stay the same.
+def buildTime = System.currentTimeMillis().intdiv(1000)
+
+base {
+    archivesName = project.archives_base_name
+}
+
+loom {
+    splitEnvironmentSourceSets()
+
+    mods {
+        "opmatica" {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+}
+
+fabricApi {
+    configureDataGeneration {
+        client = true
+    }
+}
+
+repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "Modrinth"
+                url = "https://api.modrinth.com/maven"
+            }
+        }
+        filter {
+            includeGroup "maven.modrinth"
+        }
+    }
+}
+
+dependencies {
+    // To change the versions see the gradle.properties file
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+
+    def installedMinecraftMods = file("${System.getenv('APPDATA') ?: System.getProperty('user.home')}\\.minecraft\\labymod-neo\\modpacks\\opsucht12111\\fabric\\1.21.11\\mods")
+    def localLitematica = new File(installedMinecraftMods, 'litematica-fabric-1.21.11-0.26.3.jar')
+    def localMalilib = new File(installedMinecraftMods, 'malilib-fabric-1.21.11-0.27.8.jar')
+    if (localLitematica.isFile() && localMalilib.isFile()) {
+        modImplementation files(localLitematica, localMalilib)
+    } else {
+        modImplementation "maven.modrinth:litematica:${project.litematica_version}"
+        modImplementation "maven.modrinth:malilib:${project.malilib_version}"
+    }
+
+    // Optional at runtime. Only classes of WorldEdit itself are used, so nothing has to be remapped.
+    def localWorldEdit = file("${System.getenv('APPDATA') ?: System.getProperty('user.home')}\\.minecraft\\labymod-neo\\fabric\\1.21.11\\mods\\worldedit-mod-7.4.2.jar")
+    if (localWorldEdit.isFile()) {
+        clientCompileOnly files(localWorldEdit)
+    } else {
+        clientCompileOnly "maven.modrinth:worldedit:oY3E2pzA"
+    }
+
+}
+
+processResources {
+    inputs.property "version", project.version
+    inputs.property "build", buildTime
+    inputs.property "minecraft_version", project.minecraft_version
+    inputs.property "loader_version", project.loader_version
+    filteringCharset "UTF-8"
+
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version,
+                "build": buildTime,
+                "minecraft_version": project.minecraft_version,
+                "loader_version": project.loader_version
+    }
+}
+
+// Updates: the mod and the server accept only files with this signature. The private key never leaves this computer.
+def updateKey = new File(System.getProperty('user.home'), '.opmatica/update-key')
+remapJar {
+    inputs.files(updateKey)
+    doLast {
+        if (!updateKey.isFile()) {
+            logger.lifecycle("Without ${updateKey} the jar is not signed and cannot be uploaded as an update.")
+            return
+        }
+        // The seal is the comment of the zip file, which other programs ignore. Its length are the last two bytes so far.
+        def file = archiveFile.get().asFile
+        def content = file.bytes
+        def text = "OPMatica ${project.version} ${buildTime} ".toString().getBytes('US-ASCII')
+        int length = text.length + 88
+        content[-2] = (byte) length
+        content[-1] = (byte) (length >> 8)
+        def signer = java.security.Signature.getInstance('Ed25519')
+        signer.initSign(java.security.KeyFactory.getInstance('Ed25519').generatePrivate(
+                new java.security.spec.PKCS8EncodedKeySpec(updateKey.text.trim().decodeBase64())))
+        signer.update(content)
+        signer.update(text)
+        file.withOutputStream { it << content; it << text; it << signer.sign().encodeBase64().toString().getBytes('US-ASCII') }
+    }
+}
+
+jar {
+    from("LICENSE") {
+        rename { "${it}_${project.archives_base_name}" }
+    }
+}
+
+def targetJavaVersion = 21
+tasks.withType(JavaCompile).configureEach {
+    it.options.encoding = "UTF-8"
+    if (targetJavaVersion >= 10 || JavaVersion.current().isJava10Compatible()) {
+        it.options.release.set(targetJavaVersion)
+    }
+}
+
+java {
+    def javaVersion = JavaVersion.toVersion(targetJavaVersion)
+    if (JavaVersion.current() < javaVersion) {
+        toolchain.languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+}
+
+// The complete source code of this build, as the GPL asks for. It is published next to the jar.
+tasks.register('sourceCode', Zip) {
+    archiveClassifier = 'sources'
+    archiveExtension = 'jar'
+    destinationDirectory = base.libsDirectory
+    from(projectDir) {
+        include 'src/**', 'gradle/wrapper/**', 'gradlew', 'gradlew.bat', 'build.gradle', 'settings.gradle', 'gradle.properties',
+                'LICENSE.txt', 'README.md', '.gitignore'
+    }
+}
+build.dependsOn 'sourceCode'
+
+publishing {
+    publications {
+        create("mavenJava", MavenPublication) {
+            artifactId = project.archives_base_name
+            from components.java
+        }
+    }
+
+    repositories {
+    }
+}

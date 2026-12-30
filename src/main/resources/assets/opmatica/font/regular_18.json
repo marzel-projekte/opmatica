@@ -1,0 +1,10 @@
+{
+  "providers": [
+    {
+      "type": "ttf",
+      "file": "opmatica:opmatica_regular.ttf",
+      "size": 18.0,
+      "oversample": 1.0
+    }
+  ]
+}
