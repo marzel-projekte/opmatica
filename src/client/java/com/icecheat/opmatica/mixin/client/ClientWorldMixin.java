@@ -20,8 +20,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(ClientWorld.class)
 public abstract class ClientWorldMixin {
-    @Inject(method = "handleBlockUpdate", at = @At("HEAD"))
-    private void opmatica$answer(BlockPos pos, BlockState state, int flags, CallbackInfo info) { SprayCanHandler.onServerBlock(pos, state); }
+    @Inject(method = "handleBlockUpdate", at = @At("HEAD"), cancellable = true)
+    private void opmatica$answer(BlockPos pos, BlockState state, int flags, CallbackInfo info) {
+        if (SprayCanHandler.onServerBlock((ClientWorld) (Object) this, pos, state)) info.cancel();
+    }
 
     private boolean opmatica$isShown() { return !CreativeMode.isHidden((ClientWorld) (Object) this); }
 

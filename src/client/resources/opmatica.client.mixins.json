@@ -7,7 +7,6 @@
     "BlockItemMixin",
     "ClientChunkManagerMixin",
     "ClientPlayNetworkHandlerAccessor",
-    "ClientWorldAccessor",
     "ClientWorldMixin",
     "ConfigBooleanMixin",
     "EasyPlaceFailMixin",

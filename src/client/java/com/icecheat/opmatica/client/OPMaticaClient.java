@@ -30,6 +30,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
@@ -117,6 +118,7 @@ public class OPMaticaClient implements ClientModInitializer {
     private void startFeatures(MinecraftClient started) {
         UseBlockCallback.EVENT.register(EasyPlaceMarket::onBlockUse);
         UseBlockCallback.EVENT.register(SprayCanHandler::onBlockUse);
+        UseItemCallback.EVENT.register(SprayCanHandler::onUse);
         ClientTickEvents.END_CLIENT_TICK.register(EasyPlaceMarket::resetManualSearchLatch);
         ModUpdate.start();
         PlayerList.report();
@@ -126,6 +128,7 @@ public class OPMaticaClient implements ClientModInitializer {
         ClientTickEvents.START_CLIENT_TICK.register(client -> CreativeMode.takeKeys());
         ClientTickEvents.END_CLIENT_TICK.register(this::onEndTick);
         WorldRenderEvents.END_MAIN.register(context -> CreativeMode.frame());
+        WorldRenderEvents.END_MAIN.register(context -> SprayCanHandler.look(started));
         ClientTickEvents.END_CLIENT_TICK.register(OrderAlerts::tick);
         ClientTickEvents.END_CLIENT_TICK.register(OnlineScreen::tick);
         ClientTickEvents.END_CLIENT_TICK.register(Drafts::tick);
@@ -180,7 +183,7 @@ public class OPMaticaClient implements ClientModInitializer {
         // A quick click can already be over when the tick ends, it still counts.
         boolean spray = SPRAY_KEY.isPressed();
         while (SPRAY_KEY.wasPressed()) spray = true;
-        if (spray) SprayCanHandler.onSprayKeyHeld(client);
+        SprayCanHandler.spray(client, spray);
         SprayCanHandler.tellBlocked(client.player);
 
         boolean settingsChanged = false;

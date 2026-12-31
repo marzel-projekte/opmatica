@@ -3,7 +3,6 @@ package com.icecheat.opmatica.client.spraycan;
 import com.google.common.collect.MapMaker;
 import com.icecheat.opmatica.client.OPMaticaClient;
 import com.icecheat.opmatica.client.creative.CreativeMode;
-import com.icecheat.opmatica.mixin.client.ClientWorldAccessor;
 import fi.dy.masa.litematica.data.DataManager;
 import fi.dy.masa.litematica.schematic.placement.SchematicPlacement;
 import fi.dy.masa.litematica.schematic.placement.SubRegionPlacement.RequiredEnabled;
@@ -12,7 +11,6 @@ import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import fi.dy.masa.litematica.world.WorldSchematic;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.network.PendingUpdateManager;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.component.DataComponentTypes;
@@ -33,8 +31,8 @@ import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockBox;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.RaycastContext;
 import net.minecraft.world.World;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
@@ -80,7 +78,38 @@ public final class SprayCanHandler {
     private static SpraySize spraySize = SpraySize.ONE_BY_ONE;
     private static String paintColor = "white";
 
-    private static final long ANSWER_NANOS = 1_000_000_000L;
+    /** A block that has no new colour by then gets the old one back. */
+    private static final long GIVE_UP_NANOS = 1_000_000_000L;
+    /** Paper ignores everything beyond 9 clicks on blocks in 300 ms. One is left for the delays on the way. */
+    private static final int MOST_CLICKS = 8;
+    private static final long CLICKS_NANOS = 320_000_000L;
+    /** Trying again in every tick at the block in the crosshair leaves room for new blocks. */
+    private static final int MOST_WITH_REPEATS = 5;
+    private static final int MOST_TARGETS = 64;
+
+    private static final class Target {
+        final BlockHitResult hit;
+        /** Fixed from the start, so that choosing another colour afterwards does not spray the block again. */
+        final String color;
+        final long found = System.nanoTime();
+        /** What the server has there, or null before the first click. */
+        BlockState old;
+        /** What the player sees instead, or null when that is the block of the server. */
+        BlockState shown;
+        long first, last;
+        int tries;
+
+        Target(BlockHitResult hit, String color) {
+            this.hit = hit;
+            this.color = color;
+        }
+
+        boolean lacksColor(BlockState state) {
+            String actual = extractColor(Registries.BLOCK.getId(state.getBlock()).toString());
+            return actual != null && !actual.equals(color);
+        }
+    }
+
     private static volatile boolean enabled = true;
     /** True while OPMatica itself uses a can. */
     private static boolean spraying = false;
@@ -88,10 +117,19 @@ public final class SprayCanHandler {
     private static boolean blocked = false;
     /** When OPMatica last used a can. */
     private static long sprayedAt = System.nanoTime();
-    /** The number of the last click whose colour is shown although the server has not answered yet, or -1. */
-    private static int unanswered = -1;
-    /** Blocks whose new colour the server has not confirmed yet, as they are on the server. They are sprayed again while the player looks at them. */
-    private static final Map<BlockPos, BlockState> unconfirmed = new HashMap<>();
+    /** The blocks over which the crosshair was moved with the key held, and what the server has answered. */
+    private static final Map<BlockPos, Target> targets = new LinkedHashMap<>();
+    private static ClientWorld world;
+    /** Where the crosshair was in the last frame with the key held, or null. */
+    private static BlockHitResult seen;
+    /** When the last clicks were sent. */
+    private static final Deque<Long> clicks = new ArrayDeque<>();
+    /** The slot of the player and the one with the can that is selected instead while the key is held, or -1. */
+    private static int handBefore = -1, handNow = -1;
+    /** The server has already used a wrong can. From then on there is only one colour per tick. */
+    private static boolean careful;
+    /** How long the server usually takes to confirm a colour. */
+    private static long answerNanos = 100_000_000L;
     /** While the key is held, a can from the inventory stays in this place of the hotbar. {@code takenFrom} is -1 without one. */
     private static int takenFrom = -1, takenTo;
     private static String takenColor;
@@ -147,7 +185,10 @@ public final class SprayCanHandler {
      * With the spray key on the use key, one click counts twice: Minecraft uses the can in the hand
      * before OPMatica picks the right one. While the click belongs to OPMatica, only OPMatica sprays.
      */
-    public static ActionResult onBlockUse(PlayerEntity player, World world, Hand hand, BlockHitResult hit) {
+    public static ActionResult onBlockUse(PlayerEntity player, World world, Hand hand, BlockHitResult hit) { return onUse(player, world, hand); }
+
+    /** Also without a block, because the server may look for one itself and colour it with the can in the hand. */
+    public static ActionResult onUse(PlayerEntity player, World world, Hand hand) {
         if (!world.isClient() || spraying || !enabled || CreativeMode.isActive()) return ActionResult.PASS;
         KeyBinding sprayKey = OPMaticaClient.SPRAY_KEY;
         boolean shared = !sprayKey.isUnbound() && sprayKey.equals(MinecraftClient.getInstance().options.useKey);
@@ -176,84 +217,131 @@ public final class SprayCanHandler {
         return false;
     }
 
-    public static void onSprayKeyHeld(MinecraftClient client) {
-        if (!enabled) return;
-        if (client.player == null || client.world == null) return;
-
-        HitResult hit = client.crosshairTarget;
-        if (hit == null || hit.getType() != HitResult.Type.BLOCK) return;
-
-        if (sprayMode == SprayMode.SCHEMATIC) {
-            WorldSchematic schematicWorld = SchematicWorldHandler.getSchematicWorld();
-            if (schematicWorld == null) return;
-            sprayBatch(client, client.player, schematicWorld,
-                    buildGrid((BlockHitResult) hit, spraySize), null);
-        } else {
-            sprayBatch(client, client.player, null,
-                    buildGrid((BlockHitResult) hit, spraySize), paintColor);
+    /** Remembers every block that the crosshair passes while the key is held. Call it in every frame, because in one tick there can be several. */
+    public static void look(MinecraftClient client) {
+        if (!enabled || client.player == null || client.world == null || client.currentScreen != null || CreativeMode.isActive()
+                || !OPMaticaClient.SPRAY_KEY.isPressed() || !(client.crosshairTarget instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
+            seen = null;
+            return;
         }
+        pass(client, hit);
     }
 
-    private static void sprayBatch(MinecraftClient client, ClientPlayerEntity player,
-                                   WorldSchematic schematicWorld,
-                                   List<BlockHitResult> hits, String forcedColor) {
-        Map<String, List<BlockHitResult>> byColor = new LinkedHashMap<>();
-
-        for (BlockHitResult hit : hits) {
-            BlockPos pos = hit.getBlockPos();
-            String needed;
-
-            if (forcedColor != null) {
-                String worldId = Registries.BLOCK
-                        .getId(onServer(client.world, pos).getBlock()).toString();
-                if (!isDyeable(worldId)) continue;
-                if (forcedColor.equals(extractColor(worldId))) continue;
-                needed = forcedColor;
-            } else {
-                if (schematicWorld == null) continue;
-                needed = extractColor(Registries.BLOCK
-                        .getId(getSchematicBlockState(schematicWorld, pos).getBlock()).toString());
-                if (needed == null) continue;
-                String actual = extractColor(Registries.BLOCK
-                        .getId(onServer(client.world, pos).getBlock()).toString());
-                // Only blocks that already have a colour can be recoloured.
-                if (actual == null || needed.equals(actual)) continue;
+    /** Adds the block and everything between it and the last one. */
+    private static void pass(MinecraftClient client, BlockHitResult hit) {
+        if (seen != null && seen.getBlockPos().getManhattanDistance(hit.getBlockPos()) > 1) {
+            // Fast players jump over blocks from one look to the next.
+            Vec3d eyes = client.player.getEyePos(), from = seen.getPos(), to = hit.getPos();
+            double reach = client.player.getBlockInteractionRange();
+            int steps = Math.min(32, (int) Math.ceil(from.distanceTo(to) / 0.3));
+            for (int i = 1; i < steps; i++) {
+                Vec3d way = from.lerp(to, (double) i / steps).subtract(eyes).normalize().multiply(reach);
+                BlockHitResult between = client.world.raycast(new RaycastContext(eyes, eyes.add(way), RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, client.player));
+                if (between.getType() == HitResult.Type.BLOCK) add(client.world, between);
             }
+        }
+        add(client.world, hit);
+        seen = hit;
+    }
 
-            byColor.computeIfAbsent(needed, k -> new ArrayList<>()).add(hit);
+    private static void add(ClientWorld now, BlockHitResult hit) {
+        if (now != world) {
+            targets.clear();
+            world = now;
+        }
+        BlockPos pos = hit.getBlockPos();
+        if (targets.size() >= MOST_TARGETS) return;
+        String color = neededColor(pos, now.getBlockState(pos));
+        if (color == null) return;
+        Target known = targets.get(pos);
+        if (known == null || !isOpen(known) || known.shown == null && !known.color.equals(color)) targets.put(pos.toImmutable(), new Target(hit, color));
+    }
+
+    /** The colour that a block should get, or null when it stays as it is. */
+    private static String neededColor(BlockPos pos, BlockState now) {
+        // Only blocks that already have a colour can be recoloured.
+        String actual = extractColor(Registries.BLOCK.getId(now.getBlock()).toString());
+        if (actual == null) return null;
+        String needed = paintColor;
+        if (sprayMode == SprayMode.SCHEMATIC) {
+            WorldSchematic schematic = SchematicWorldHandler.getSchematicWorld();
+            needed = schematic == null ? null : extractColor(Registries.BLOCK.getId(schematic.getBlockState(pos).getBlock()).toString());
+        }
+        return actual.equals(needed) ? null : needed;
+    }
+
+    /** Sprays as many blocks as the server accepts, new ones first. Call it at the end of every tick without an open screen. */
+    public static void spray(MinecraftClient client, boolean held) {
+        ClientPlayerEntity player = client.player;
+        BlockPos current = null;
+        if (held && enabled && client.crosshairTarget instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
+            pass(client, hit);
+            current = hit.getBlockPos();
+        }
+        if (targets.isEmpty() || world != client.world) return;
+
+        long now = System.nanoTime();
+        while (!clicks.isEmpty() && now - clicks.peek() > CLICKS_NANOS) clicks.remove();
+        Map<String, List<Target>> byColor = new LinkedHashMap<>();
+        int used = clicks.size();
+        for (boolean repeat : new boolean[]{false, true}) {
+            for (Iterator<Target> all = targets.values().iterator(); all.hasNext() && used < MOST_CLICKS; ) {
+                Target target = all.next();
+                BlockPos pos = target.hit.getBlockPos();
+                if (repeat != (target.old != null)) continue;
+                if (repeat && (pos.equals(current) ? used >= MOST_WITH_REPEATS : now - target.last < answerNanos * 3 / 2 + 50_000_000L)) continue;
+                if (!target.lacksColor(repeat ? target.old : world.getBlockState(pos)) || !player.canInteractWithBlockAt(pos, 1)) {
+                    if (!repeat) all.remove();
+                    continue;
+                }
+                byColor.computeIfAbsent(target.color, any -> new ArrayList<>()).add(target);
+                used++;
+            }
         }
 
-        if (byColor.isEmpty()) return;
-
-        int prev = player.getInventory().player.getInventory().getSelectedSlot();
-
-        for (Map.Entry<String, List<BlockHitResult>> entry : byColor.entrySet()) {
+        PlayerInventory inventory = player.getInventory();
+        for (Map.Entry<String, List<Target>> entry : byColor.entrySet()) {
             String color = entry.getKey();
-            List<BlockHitResult> group = entry.getValue();
-
             int slot = findSprayCanSlot(player, color);
             if (slot >= 9) {
                 // The last one goes back first, which can also move the one that is needed.
                 putBack(client, player);
                 slot = findSprayCanSlot(player, color);
             }
-            if (slot == -1) continue;
+            if (slot == -1) {
+                for (Target target : entry.getValue()) if (target.old == null) targets.remove(target.hit.getBlockPos());
+                continue;
+            }
+            // The player may have chosen another slot in the meantime.
+            if (handBefore == -1 || inventory.getSelectedSlot() != handNow) handBefore = inventory.getSelectedSlot();
             if (slot >= 9) {
-                swap(client, player, slot, prev);
+                swap(client, player, slot, handBefore);
                 takenFrom = slot;
-                takenTo = prev;
+                takenTo = handBefore;
                 takenColor = color;
-                slot = prev;
+                slot = handBefore;
             }
 
-            // Minecraft tells the server about the slot itself, before the click and in the next tick.
-            player.getInventory().setSelectedSlot(slot);
-            for (BlockHitResult h : group) {
-                useCan(client, player, h);
-                showColor(client.world, player, h.getBlockPos(), color);
+            // Minecraft tells the server about the slot itself before the click.
+            inventory.setSelectedSlot(slot);
+            handNow = slot;
+            for (Target target : entry.getValue()) {
+                target.last = now;
+                useCan(client, player, target.hit);
+                clicks.add(now);
+                showColor(target, color, now);
             }
-            player.getInventory().setSelectedSlot(prev);
+            if (careful) break;
         }
+    }
+
+    private static boolean isOpen(Target target) { return target.old == null || target.lacksColor(target.old); }
+
+    /** The player gets back what they had in the hand. */
+    private static void restoreHand(MinecraftClient client, ClientPlayerEntity player) {
+        if (handBefore != -1 && player.getInventory().getSelectedSlot() == handNow) player.getInventory().setSelectedSlot(handBefore);
+        handBefore = handNow = -1;
+        putBack(client, player);
     }
 
     private static void swap(MinecraftClient client, ClientPlayerEntity player, int slot, int hotbar) {
@@ -272,36 +360,59 @@ public final class SprayCanHandler {
     /** Call it at the end of every client tick outside of the Player Mode, also while a screen is open. */
     public static void tick(MinecraftClient client) {
         if (client.player == null || client.world == null) return;
-        if (!OPMaticaClient.SPRAY_KEY.isPressed()) putBack(client, client.player);
-        // The server has ignored the click, so nothing else would take the colour back.
-        if (unanswered != -1 && System.nanoTime() - sprayedAt > ANSWER_NANOS) {
-            client.world.handlePlayerActionResponse(unanswered);
-            unanswered = -1;
-            unconfirmed.clear();
+        if (world != client.world) {
+            targets.clear();
+            world = client.world;
         }
+        long now = System.nanoTime();
+        boolean stop = !enabled || client.currentScreen != null;
+        BlockPos current = seen == null ? null : seen.getBlockPos();
+        targets.values().removeIf(target -> {
+            if (target.old == null) return stop || now - target.found > GIVE_UP_NANOS;
+            if (now - target.first <= GIVE_UP_NANOS) return false;
+            // The server does not want it. While the player still looks there, it goes on without showing the colour.
+            if (target.shown != null && world.getBlockState(target.hit.getBlockPos()) == target.shown) world.setBlockState(target.hit.getBlockPos(), target.old, Block.NOTIFY_ALL | Block.FORCE_STATE);
+            target.shown = null;
+            return stop || !target.hit.getBlockPos().equals(current);
+        });
+        if (stop || !OPMaticaClient.SPRAY_KEY.isPressed() && targets.values().stream().noneMatch(SprayCanHandler::isOpen)) restoreHand(client, client.player);
     }
 
-    private static BlockState onServer(ClientWorld world, BlockPos pos) { return unconfirmed.getOrDefault(pos, world.getBlockState(pos)); }
-
-    /** The server has told what a block is now. */
-    public static void onServerBlock(BlockPos pos, BlockState state) {
+    /** The server tells what a block is now. Returns true when the player should go on seeing the new colour. */
+    public static boolean onServerBlock(ClientWorld from, BlockPos pos, BlockState state) {
+        Target target = from == world ? targets.get(pos) : null;
+        if (target == null || target.old == null) return false;
         // Many servers first repeat the old block and change it a bit later.
-        if (!unconfirmed.isEmpty() && unconfirmed.get(pos) != state) unconfirmed.remove(pos);
+        if (state == target.old) return target.shown != null;
+        if (!isOpen(target) && System.nanoTime() - target.last > 2 * answerNanos) {
+            // It was already right, so this has nothing to do with the clicks.
+            targets.remove(pos);
+            return false;
+        }
+        target.old = state;
+        if (isOpen(target)) {
+            // The server has used another can than the one in the hand of the player. The next try corrects it.
+            careful = true;
+            return target.shown != null;
+        }
+        if (target.tries == 1) answerNanos = Math.min(400_000_000L, (answerNanos * 4 + System.nanoTime() - target.first) / 5);
+        target.shown = null;
+        return false;
     }
 
-    /** Shows the new colour at once. If the server answers something else, Minecraft takes the colour back. */
-    private static void showColor(ClientWorld world, ClientPlayerEntity player, BlockPos pos, String color) {
-        BlockState old = onServer(world, pos);
-        Identifier id = Registries.BLOCK.getId(old.getBlock());
-        String oldColor = extractColor(id.toString());
+    /** Shows the new colour at once instead of after the answer of the server. */
+    private static void showColor(Target target, String color, long now) {
+        BlockPos pos = target.hit.getBlockPos();
+        target.tries++;
+        if (target.old != null) return;
+        target.first = now;
+        target.old = world.getBlockState(pos);
         // Banners, beds and boxes are more than a colour.
-        if (oldColor == null || old.hasBlockEntity()) return;
-        Block block = Registries.BLOCK.get(id.withPath(path -> color + path.substring(oldColor.length())));
-        world.setBlockState(pos, block.getStateWithProperties(old), Block.NOTIFY_ALL | Block.FORCE_STATE);
-        PendingUpdateManager pending = ((ClientWorldAccessor) world).opmatica$getPendingUpdateManager();
-        pending.addPendingUpdate(pos, old, player);
-        unanswered = pending.getSequence();
-        unconfirmed.put(pos.toImmutable(), old);
+        if (target.old.hasBlockEntity()) return;
+        Identifier id = Registries.BLOCK.getId(target.old.getBlock());
+        int length = extractColor(id.toString()).length();
+        target.shown = Registries.BLOCK.get(id.withPath(path -> color + path.substring(length))).getStateWithProperties(target.old);
+        world.setBlockState(pos, target.shown, Block.NOTIFY_ALL | Block.FORCE_STATE);
     }
 
     private static void useCan(MinecraftClient client, ClientPlayerEntity player, BlockHitResult hit) {
@@ -313,76 +424,6 @@ public final class SprayCanHandler {
             spraying = false;
         }
         player.swingHand(Hand.MAIN_HAND);
-    }
-
-    private static List<BlockHitResult> buildGrid(BlockHitResult origin, SpraySize size) {
-        if (size.n == 1) return List.of(origin);
-        BlockPos center = origin.getBlockPos();
-        Direction face = origin.getSide();
-        if (size.n % 2 == 1)
-            return buildOddGrid(center, face, (size.n - 1) / 2);
-        else
-            return buildEvenGrid(center, face, origin.getPos(), size.n);
-    }
-
-    private static List<BlockHitResult> buildOddGrid(BlockPos center, Direction face, int radius) {
-        List<BlockHitResult> list = new ArrayList<>((2 * radius + 1) * (2 * radius + 1));
-        for (int a = -radius; a <= radius; a++)
-            for (int b = -radius; b <= radius; b++)
-                list.add(makeFaceHit(planeOffset(center, face, a, b), face));
-        return list;
-    }
-
-    private static List<BlockHitResult> buildEvenGrid(BlockPos center, Direction face, Vec3d hitVec, int n) {
-        double fracA = getFrac(hitVec, center, face, true);
-        double fracB = getFrac(hitVec, center, face, false);
-        int half = n / 2;
-        int startA = fracA < 0.5 ? -half : -(half - 1);
-        int startB = fracB < 0.5 ? -half : -(half - 1);
-        List<BlockHitResult> list = new ArrayList<>(n * n);
-        for (int a = startA; a < startA + n; a++)
-            for (int b = startB; b < startB + n; b++)
-                list.add(makeFaceHit(planeOffset(center, face, a, b), face));
-        return list;
-    }
-
-    private static BlockPos planeOffset(BlockPos pos, Direction face, int a, int b) {
-        return switch (face.getAxis()) {
-            case Y -> pos.add(a, 0, b);
-            case X -> pos.add(0, a, b);
-            case Z -> pos.add(a, b, 0);
-        };
-    }
-
-    private static double getFrac(Vec3d hit, BlockPos pos, Direction face, boolean first) {
-        return switch (face.getAxis()) {
-            case Y -> first ? (hit.x - pos.getX()) : (hit.z - pos.getZ());
-            case X -> first ? (hit.y - pos.getY()) : (hit.z - pos.getZ());
-            case Z -> first ? (hit.x - pos.getX()) : (hit.y - pos.getY());
-        };
-    }
-
-    private static BlockHitResult makeFaceHit(BlockPos pos, Direction face) {
-        double x = pos.getX() + 0.5, y = pos.getY() + 0.5, z = pos.getZ() + 0.5;
-        switch (face) {
-            case UP -> y = pos.getY() + 1.0;
-            case DOWN -> y = pos.getY() + 0.0;
-            case NORTH -> z = pos.getZ() + 0.0;
-            case SOUTH -> z = pos.getZ() + 1.0;
-            case EAST -> x = pos.getX() + 1.0;
-            case WEST -> x = pos.getX() + 0.0;
-        }
-        return new BlockHitResult(new Vec3d(x, y, z), face, pos, false);
-    }
-
-    private static boolean isDyeable(String blockId) {
-        int colon = blockId.indexOf(':');
-        String path = colon >= 0 ? blockId.substring(colon + 1) : blockId;
-        for (String color : MINECRAFT_COLORS) {
-            if (path.startsWith(color + "_") &&
-                    DYEABLE_SUFFIXES.contains(path.substring(color.length() + 1))) return true;
-        }
-        return false;
     }
 
     /** The can in the hand comes first, then the hotbar, then the inventory. -1 when there is none. */
@@ -444,46 +485,6 @@ public final class SprayCanHandler {
             }
         }
         return null;
-    }
-
-    static BlockState getSchematicBlockState(World schematicWorld, BlockPos pos) {
-        return schematicWorld.getBlockState(pos);
-    }
-
-    public static void sprayAtPosition(MinecraftClient client, BlockPos pos) {
-        if (!enabled || client.player == null || client.world == null) return;
-
-        WorldSchematic schematicWorld = SchematicWorldHandler.getSchematicWorld();
-        if (schematicWorld == null) return;
-
-        BlockHitResult fakeHit = new BlockHitResult(
-                new Vec3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5),
-                Direction.UP,
-                pos,
-                false
-        );
-        
-        if (sprayMode == SprayMode.SCHEMATIC) {
-            sprayBatch(client, client.player, schematicWorld, List.of(fakeHit), null);
-        } else {
-            sprayBatch(client, client.player, null, List.of(fakeHit), paintColor);
-        }
-    }
-
-    public static void spraySchematicAtPosition(MinecraftClient client, BlockPos pos) {
-        if (!enabled || client.player == null || client.world == null) return;
-
-        WorldSchematic schematicWorld = SchematicWorldHandler.getSchematicWorld();
-        if (schematicWorld == null) return;
-
-        BlockHitResult fakeHit = new BlockHitResult(
-                new Vec3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5),
-                Direction.UP,
-                pos,
-                false
-        );
-
-        sprayBatch(client, client.player, schematicWorld, List.of(fakeHit), null);
     }
 
     private SprayCanHandler() {}
