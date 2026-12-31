@@ -12,6 +12,7 @@ import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.TitleScreen;
 import net.minecraft.text.Text;
 
+import java.util.List;
 import java.util.function.Supplier;
 
 /** Asks once which requests OPMatica may send. Nothing is sent before the player has accepted a choice. */
@@ -25,6 +26,8 @@ public final class OnlineScreen extends WindowScreen {
 
     /** The screen that follows. It may give null for the game itself. */
     private final Supplier<Screen> next;
+    /** The choice so far. It comes back when the player closes this screen without accepting. */
+    private final List<String> chosen = Online.chosenNames();
 
     private OnlineScreen(Supplier<Screen> next) {
         super(Text.translatable("opmatica.ui.online.title"));
@@ -37,7 +40,7 @@ public final class OnlineScreen extends WindowScreen {
 
     /** Opens by itself in the main menu, or in the world when another mod has replaced that menu. */
     public static void tick(MinecraftClient client) {
-        if (shown || Online.isAccepted()) return;
+        if (shown || Online.isAccepted() && ConfigManager.getConfig().online.playersAsked) return;
         Screen current = client.currentScreen;
         boolean free = current instanceof TitleScreen || current == null && client.player != null;
         if (!free || client.getOverlay() != null) waited = 0;
@@ -46,7 +49,7 @@ public final class OnlineScreen extends WindowScreen {
 
     @Override
     protected float content(Ui ui, Rect area) {
-        String intro = Ui.t("online.intro");
+        String intro = Ui.t(Online.isAccepted() ? "online.intro_players" : "online.intro");
         ui.paragraph(intro, TextStyle.BODY, area.x(), area.y() + 8, area.w(), Theme.TEXT_SECONDARY);
         float top = area.y() + ui.paragraphHeight(intro, TextStyle.BODY, area.w()) + 14;
         return OnlineSection.render(ui, new Rect(area.x(), top, area.w(), 0), () -> {});
@@ -67,12 +70,20 @@ public final class OnlineScreen extends WindowScreen {
 
     private void accept() {
         Online.accept();
+        ConfigManager.getConfig().online.playersAsked = true;
         ConfigManager.save();
         OnlineSection.changed();
         client.setScreen(next.get());
     }
 
-    /** Without an answer the player goes back to where this screen appeared, and everything stays off. */
+    /** Without an answer the player goes back to where this screen appeared, and everything stays as it was. */
     @Override
-    public void close() { client.setScreen(client.world == null ? new TitleScreen() : null); }
+    public void close() {
+        Online.restore(Online.isAccepted(), chosen);
+        if (Online.isAccepted()) {
+            ConfigManager.getConfig().online.playersAsked = true;
+            ConfigManager.save();
+        }
+        client.setScreen(client.world == null ? new TitleScreen() : null);
+    }
 }

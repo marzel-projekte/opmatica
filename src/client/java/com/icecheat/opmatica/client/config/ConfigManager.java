@@ -67,7 +67,6 @@ public class ConfigManager {
             if (config.playerMode == null) config.playerMode = new ConfigData.PlayerModeConfig();
             if (config.playerMode.rules == null) config.playerMode.rules = new ArrayList<>();
             if (config.together == null) config.together = new ConfigData.TogetherConfig();
-            if (config.beta == null || config.beta.key == null || config.beta.account == null) config.beta = new ConfigData.BetaConfig();
 
             apply();
         } catch (Exception e) {

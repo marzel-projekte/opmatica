@@ -419,7 +419,7 @@ public final class MapartMarketApi {
     static <T> HttpResponse<T> send(String method, String path, byte[] body, String contentType, boolean authenticated,
                                     Duration timeout, HttpResponse.BodyHandler<T> handler)
             throws java.io.IOException, InterruptedException {
-        Online.Service service = path.equals(ReportApi.PATH) ? Online.Service.REPORTS : path.startsWith(OrderApi.BASE) ? Online.Service.ORDERS : Online.Service.MARKET;
+        Online.Service service = path.equals(ReportApi.PATH) ? Online.Service.REPORTS : path.equals(PlayerList.PATH) ? Online.Service.PLAYERS : path.startsWith(OrderApi.BASE) ? Online.Service.ORDERS : Online.Service.MARKET;
         // Checked before the sign-in as well, which the other part of the market may still be allowed to do.
         Online.require(service);
         for (int attempt = 0; ; attempt++) {

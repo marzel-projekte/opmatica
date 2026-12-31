@@ -18,16 +18,6 @@ public class ConfigData {
     public OnlineConfig online = new OnlineConfig();
     public PlayerModeConfig playerMode = new PlayerModeConfig();
     public TogetherConfig together = new TogetherConfig();
-    public BetaConfig beta = new BetaConfig();
-
-    /** The redeemed beta key, see {@link com.icecheat.opmatica.client.beta.BetaKey}. */
-    public static class BetaConfig {
-        public String key = "";
-        /** UUID of the account it belongs to. */
-        public String account = "";
-        /** When the server last said that it is valid, in milliseconds since 1970. */
-        public long confirmed = 0;
-    }
 
     /** Building with others in the same schematic. */
     public static class TogetherConfig {
@@ -67,6 +57,10 @@ public class ConfigData {
         public List<String> allowed = new ArrayList<>();
         /** Updates begin switched on, also for players who made their choice before there was a switch for them. */
         public boolean updatesAdded = false;
+        /** The player has seen the switch for the list of players, also when the choice was made before there was one. */
+        public boolean playersAsked = false;
+        /** Day, version and account of the last entry in that list. */
+        public String playersReported = "";
     }
 
     /** Material list and progress of the selected schematic while building. */

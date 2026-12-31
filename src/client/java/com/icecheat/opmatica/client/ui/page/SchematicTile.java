@@ -10,6 +10,12 @@ import com.icecheat.opmatica.client.ui.core.Theme;
 import com.icecheat.opmatica.client.ui.core.Ui;
 
 import java.text.NumberFormat;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
 import java.util.List;
 import java.util.Optional;
 
@@ -99,6 +105,16 @@ public final class SchematicTile {
         if (info.damaged()) return Ui.t("library.damaged");
         if (info.isMapart() && info.mapColumns() * info.mapRows() > 1) return maps(info);
         return size(info);
+    }
+
+    /** The day and the time in words. */
+    public static String when(long time) {
+        ZonedDateTime then = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault());
+        LocalDate day = then.toLocalDate(), today = LocalDate.now();
+        String clock = DateTimeFormatter.ofPattern("HH:mm").format(then);
+        if (day.equals(today)) return Ui.t("history.today", clock);
+        if (day.equals(today.minusDays(1))) return Ui.t("history.yesterday", clock);
+        return Ui.t("history.day", DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(day), clock);
     }
 
     static String size(SchematicInfo info) { return info.width() + " × " + info.height() + " × " + info.length(); }

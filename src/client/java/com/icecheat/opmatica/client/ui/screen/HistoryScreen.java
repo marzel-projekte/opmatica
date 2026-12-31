@@ -18,12 +18,6 @@ import com.icecheat.opmatica.client.ui.page.SchematicTile;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
 
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
-import java.time.format.FormatStyle;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -32,7 +26,6 @@ import java.util.Optional;
 public final class HistoryScreen extends WindowScreen {
     private static final float INSET = 16, ROW = 68, PICTURE = 52, GAP = 12, CHOICE = 270;
     private static final int[] MINUTES = {0, 2, 5, 15};
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
 
     private final Screen parent;
     /** The one that is being loaded, or null. */
@@ -123,9 +116,9 @@ public final class HistoryScreen extends WindowScreen {
         float x = picture.right() + 12, width = right - 12 - x;
         if (checkpoint.kind() == Kind.MARKED) {
             ui.icon(Icon.PIN, x + 7, row.centerY() - 9, 14, ui.accent().light());
-            ui.textFit(when(checkpoint.time()), TextStyle.LABEL, x + 19, row.centerY() - 9, width - 19, Theme.TEXT);
+            ui.textFit(SchematicTile.when(checkpoint.time()), TextStyle.LABEL, x + 19, row.centerY() - 9, width - 19, Theme.TEXT);
         } else {
-            ui.textFit(when(checkpoint.time()), TextStyle.LABEL, x, row.centerY() - 9, width, Theme.TEXT);
+            ui.textFit(SchematicTile.when(checkpoint.time()), TextStyle.LABEL, x, row.centerY() - 9, width, Theme.TEXT);
         }
         ui.textFit(about(checkpoint, older), TextStyle.CAPTION, x, row.centerY() + 10, width, Theme.TEXT_SECONDARY);
     }
@@ -137,15 +130,6 @@ public final class HistoryScreen extends WindowScreen {
         return text("kind." + checkpoint.kind().name().toLowerCase(Locale.ROOT)) + " · " + blocks;
     }
 
-    private static String when(long time) {
-        ZonedDateTime then = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault());
-        LocalDate day = then.toLocalDate(), today = LocalDate.now();
-        String clock = TIME.format(then);
-        if (day.equals(today)) return text("today", clock);
-        if (day.equals(today.minusDays(1))) return text("yesterday", clock);
-        return text("day", DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(day), clock);
-    }
-
     private void goBack(History history, Checkpoint checkpoint) {
         asked = null;
         failed = false;
@@ -155,7 +139,7 @@ public final class HistoryScreen extends WindowScreen {
             failed = !worked;
             if (!worked) return;
             if (client.currentScreen == this) client.setScreen(null);
-            client.inGameHud.setOverlayMessage(Text.translatable("opmatica.ui.history.done", when(checkpoint.time())), false);
+            client.inGameHud.setOverlayMessage(Text.translatable("opmatica.ui.history.done", SchematicTile.when(checkpoint.time())), false);
         });
     }
 

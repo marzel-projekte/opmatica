@@ -2,6 +2,7 @@ package com.icecheat.opmatica.client.ui.page;
 
 import com.icecheat.opmatica.client.config.ConfigManager;
 import com.icecheat.opmatica.client.market.MarketAuth;
+import com.icecheat.opmatica.client.market.PlayerList;
 import com.icecheat.opmatica.client.net.Online;
 import com.icecheat.opmatica.client.net.Online.Service;
 import com.icecheat.opmatica.client.together.Room;
@@ -66,7 +67,8 @@ public final class OnlineSection {
         if (Online.isAllowed(Service.UPDATES)) ModUpdate.permissionGiven();
         if (!Online.isAllowed(Service.TOGETHER)) Room.leave();
         if (!Online.isAllowed(Service.MARKET) && !Online.isAllowed(Service.ORDERS) && !Online.isAllowed(Service.TOGETHER)
-                && !Online.isAllowed(Service.REPORTS)) MarketAuth.forget();
+                && !Online.isAllowed(Service.REPORTS) && !Online.isAllowed(Service.PLAYERS)) MarketAuth.forget();
+        PlayerList.report();
     }
 
     private OnlineSection() {}

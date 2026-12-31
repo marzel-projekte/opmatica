@@ -7,11 +7,9 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.concurrent.Callable;
 
 /**
- * What the player allows OPMatica to do on the internet. Until the player has accepted a choice nothing is allowed, except
- * for the beta key: without it the mod does not run, and entering one is the permission to check it.
+ * What the player allows OPMatica to do on the internet. Until the player has accepted a choice nothing is allowed.
  * {@link Http} checks this before every request, so a switch that is off cannot be bypassed.
  */
 public final class Online {
@@ -19,6 +17,8 @@ public final class Online {
     public enum Service {
         /** New versions of OPMatica from Modrinth. First, because it is the only one that begins switched on. */
         UPDATES,
+        /** Tells the author of OPMatica once a day who uses which version. */
+        PLAYERS,
         /** Offers and shops on the server of OPMatica, with sign-in for own ones. */
         MARKET,
         /** Build orders on the same server. */
@@ -43,8 +43,6 @@ public final class Online {
         NotAllowedException(Service[] services) { super("Switched off by the player: " + Arrays.toString(services)); }
     }
 
-    /** Set on the thread that checks the beta key, so that no other request slips through with it. */
-    private static final ThreadLocal<Boolean> BETA_KEY = ThreadLocal.withInitial(() -> false);
     private static volatile boolean accepted;
     private static volatile Set<Service> chosen = Set.of();
 
@@ -74,19 +72,8 @@ public final class Online {
 
     public static List<String> chosenNames() { return chosen.stream().map(Service::name).toList(); }
 
-    /** Runs the requests for the beta key. They have to be sent on this thread. */
-    public static <T> T forBetaKey(Callable<T> requests) throws Exception {
-        BETA_KEY.set(true);
-        try {
-            return requests.call();
-        } finally {
-            BETA_KEY.remove();
-        }
-    }
-
     /** Throws an exception unless at least one of the services is allowed. */
     public static void require(Service... services) throws NotAllowedException {
-        if (BETA_KEY.get()) return;
         for (Service service : services) if (isAllowed(service)) return;
         throw new NotAllowedException(services);
     }

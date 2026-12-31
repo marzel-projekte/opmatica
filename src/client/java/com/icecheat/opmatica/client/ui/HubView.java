@@ -1,5 +1,7 @@
 package com.icecheat.opmatica.client.ui;
 
+import com.icecheat.opmatica.client.history.Drafts;
+import com.icecheat.opmatica.client.history.Drafts.Draft;
 import com.icecheat.opmatica.client.image.PixelImage;
 import com.icecheat.opmatica.client.image.ImageLoader;
 import com.icecheat.opmatica.client.library.SchematicInfo;
@@ -25,6 +27,7 @@ import com.icecheat.opmatica.client.ui.page.PlacementsPage;
 import com.icecheat.opmatica.client.ui.page.PlayerPage;
 import com.icecheat.opmatica.client.ui.page.PlotsPage;
 import com.icecheat.opmatica.client.ui.page.ReportPage;
+import com.icecheat.opmatica.client.ui.page.SchematicTile;
 import com.icecheat.opmatica.client.ui.page.SettingsPage;
 import com.icecheat.opmatica.client.ui.page.TogetherPage;
 import com.icecheat.opmatica.client.ui.page.ToolsPage;
@@ -113,7 +116,7 @@ public final class HubView {
         }, info -> {
             open(library);
             library.show(info);
-        });
+        }, this::goOn, this::askToDelete);
         workshop = new Place("workshop", Icon.BOX, viewer, editor, player);
         places = List.of(new Place(home), new Place(library), new Place(placements), workshop, new Place(together),
                 new Place("create", Icon.PLUS, plots, mapart, palette), new Place(tools), new Place("market", Icon.STORE, market, orders));
@@ -206,6 +209,10 @@ public final class HubView {
         if (!overlay.isOpen() && ModUpdate.takeOffer()) offerUpdate();
         if (!overlay.isOpen() && WorldEditDownload.takeOffer()) offerWorldEdit();
         if (!overlay.isOpen() && host.workspace().takeMoveOffer()) offerMove(host.workspace().info());
+        if (!overlay.isOpen() && !host.library().isLoading() && host.inside() == HubHost.Inside.NO) {
+            Draft draft = Drafts.takeOffer();
+            if (draft != null) offerDraft(draft);
+        }
         if (WorldEditDownload.takeNews()) {
             boolean good = WorldEditDownload.state() == WorldEditDownload.State.RESTART;
             overlay.notice(Ui.t(good ? "worldedit.installed" : "worldedit.failed"), good);
@@ -292,6 +299,39 @@ public final class HubView {
                 Ui.t("library.move"), false, null, null, Ui.t("plots.move_stay"), ignored -> {
             open(library);
             library.chooseFolder(info, () -> open(before));
+            return null;
+        }));
+    }
+
+    private void offerDraft(Draft draft) {
+        overlay.show(new Overlay.Dialog(Ui.t("draft.offer_title"), Ui.t("draft.offer_text", draft.title(), SchematicTile.when(draft.time())),
+                Ui.t("draft.open"), false, null, null, Ui.t("draft.later"), ignored -> {
+            goOn(draft);
+            return null;
+        }));
+    }
+
+    /** Opens what was not saved before the game ended, in the place where the player was. */
+    private void goOn(Draft draft) {
+        // Until then nobody knows the file to which the changes belong.
+        if (host.library().isLoading()) return;
+        overlay.replaceSchematic(host, () -> {
+            overlay.notice(Ui.t("workspace.loading"), true);
+            Drafts.open(draft, opened -> {
+                if (!opened) {
+                    overlay.notice(Ui.t("draft.failed"), false);
+                    return;
+                }
+                overlay.notice(Ui.t("draft.opened"), true);
+                open(draft.place() == null ? editor : player);
+                if (draft.place() != null) player.goOn(draft.place());
+            });
+        });
+    }
+
+    private void askToDelete(Draft draft) {
+        overlay.show(new Overlay.Dialog(Ui.t("draft.delete_title"), Ui.t("draft.delete_text", draft.title()), Ui.t("draft.delete"), true, null, ignored -> {
+            Drafts.delete(draft);
             return null;
         }));
     }

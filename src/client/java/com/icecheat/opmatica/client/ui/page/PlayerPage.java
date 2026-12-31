@@ -171,6 +171,9 @@ public final class PlayerPage extends WorkspacePage {
         return chosen;
     }
 
+    /** Goes back to where the player was before the game ended. */
+    public void goOn(BlockPos place) { confirmCreative(place, false); }
+
     /** The character stays in the world without anyone watching it, so the player has to agree first. */
     private void confirmCreative(BlockPos place, boolean together) {
         overlay.show(new Overlay.Dialog(Ui.t("creative.confirm_title"),

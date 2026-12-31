@@ -745,6 +745,11 @@ public final class CreativeMode {
         if (active != null) active.session.visit(place);
     }
 
+    /** Where the player is in the schematic, or null outside of it. */
+    public static BlockPos place() {
+        return active == null ? null : BlockPos.ofFloored(active.session.player.getEntityPos()).subtract(active.session.origin());
+    }
+
     /** Lets the schematic know everything that has happened so far. */
     public static void flush() {
         if (active != null) active.session.flush();

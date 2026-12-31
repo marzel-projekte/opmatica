@@ -4,6 +4,7 @@ import com.icecheat.opmatica.client.OPMaticaClient;
 import com.icecheat.opmatica.client.cache.ClassLoading;
 import com.icecheat.opmatica.client.config.ConfigManager;
 import com.icecheat.opmatica.client.creative.CreativeMode;
+import com.icecheat.opmatica.client.history.Drafts;
 import com.icecheat.opmatica.client.image.ImageLoader;
 import com.icecheat.opmatica.client.image.PixelImage;
 import com.icecheat.opmatica.client.library.FilePicker;
@@ -105,6 +106,7 @@ public final class OPMaticaScreen extends UiScreen implements HubHost {
         library().refresh();
         MapartMarketCache.preload();
         if (workspace == null) workspace = new Workspace(SchematicLoader::library);
+        Drafts.watch(workspace);
         ModelLooks looks = ModelLooks.current();
         workspace.setLookSource(looks::get);
         palette.catalog().setSource(looks, looks::get);

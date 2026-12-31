@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class MarketAuth {
     private static final AtomicBoolean BUSY = new AtomicBoolean();
     /** Everything that needs the account. */
-    private static final Online.Service[] USERS = {Online.Service.MARKET, Online.Service.ORDERS, Online.Service.TOGETHER, Online.Service.REPORTS};
+    private static final Online.Service[] USERS = {Online.Service.MARKET, Online.Service.ORDERS, Online.Service.TOGETHER, Online.Service.REPORTS, Online.Service.PLAYERS};
 
     private static final Object LOGIN_LOCK = new Object();
     private static final long LOGIN_RETRY_DELAY_MS = 15_000;

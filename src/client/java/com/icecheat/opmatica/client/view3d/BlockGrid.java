@@ -180,6 +180,9 @@ public final class BlockGrid {
         return copying = new Copying(empty);
     }
 
+    /** A second copy would stop the first one. */
+    public boolean isCopying() { return copying != null; }
+
     /** See {@link #copyInto}. */
     public final class Copying {
         private final BlockGrid target;
@@ -201,6 +204,9 @@ public final class BlockGrid {
             target.takeRest(BlockGrid.this);
             return target;
         }
+
+        /** Whether another copy has begun before this one was finished. */
+        public boolean isStopped() { return copying != this; }
 
         public void stop() {
             if (copying == this) copying = null;

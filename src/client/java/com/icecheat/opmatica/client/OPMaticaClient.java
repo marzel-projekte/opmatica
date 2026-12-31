@@ -1,15 +1,16 @@
 package com.icecheat.opmatica.client;
 
-import com.icecheat.opmatica.client.beta.BetaKey;
 import com.icecheat.opmatica.client.config.ConfigManager;
 import com.icecheat.opmatica.client.creative.CreativeMenu;
 import com.icecheat.opmatica.client.creative.CreativeMode;
 import com.icecheat.opmatica.client.living.LivingWorld;
 import com.icecheat.opmatica.client.easymarket.EasyPlaceMarket;
 import com.icecheat.opmatica.client.easymarket.MarketCache;
+import com.icecheat.opmatica.client.history.Drafts;
 import com.icecheat.opmatica.client.hud.HudCards;
 import com.icecheat.opmatica.client.market.OpsuchtServerGuard;
 import com.icecheat.opmatica.client.market.OrderAlerts;
+import com.icecheat.opmatica.client.market.PlayerList;
 import com.icecheat.opmatica.client.plot.PlotCapture;
 import com.icecheat.opmatica.client.progress.BuildTracker;
 import com.icecheat.opmatica.client.progress.HudSettings;
@@ -17,7 +18,6 @@ import com.icecheat.opmatica.client.progress.OpenPlaces;
 import com.icecheat.opmatica.client.progress.StandOutlines;
 import com.icecheat.opmatica.client.progress.WorldChanges;
 import com.icecheat.opmatica.client.spraycan.SprayCanHandler;
-import com.icecheat.opmatica.client.ui.screen.BetaScreen;
 import com.icecheat.opmatica.client.ui.screen.OPMaticaScreen;
 import com.icecheat.opmatica.client.ui.screen.OnlineScreen;
 import com.icecheat.opmatica.client.update.ModUpdate;
@@ -96,9 +96,7 @@ public class OPMaticaClient implements ClientModInitializer {
         PING_KEY       = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.opmatica.ping",        InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_B,            category));
 
-        // Everything else begins with a valid beta key.
-        ClientLifecycleEvents.CLIENT_STARTED.register(client -> BetaKey.start(() -> startFeatures(client)));
-        ClientTickEvents.END_CLIENT_TICK.register(BetaScreen::tick);
+        ClientLifecycleEvents.CLIENT_STARTED.register(this::startFeatures);
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             NETWORK.shutdown();
@@ -121,6 +119,7 @@ public class OPMaticaClient implements ClientModInitializer {
         UseBlockCallback.EVENT.register(SprayCanHandler::onBlockUse);
         ClientTickEvents.END_CLIENT_TICK.register(EasyPlaceMarket::resetManualSearchLatch);
         ModUpdate.start();
+        PlayerList.report();
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(() -> joined(client)));
         if (started.player != null) joined(started);
 
@@ -129,6 +128,8 @@ public class OPMaticaClient implements ClientModInitializer {
         WorldRenderEvents.END_MAIN.register(context -> CreativeMode.frame());
         ClientTickEvents.END_CLIENT_TICK.register(OrderAlerts::tick);
         ClientTickEvents.END_CLIENT_TICK.register(OnlineScreen::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(Drafts::tick);
+        ClientLifecycleEvents.CLIENT_STOPPING.register(Drafts::stop);
         CreativeMenu.register();
         LivingWorld.register();
         PlotCapture.register();

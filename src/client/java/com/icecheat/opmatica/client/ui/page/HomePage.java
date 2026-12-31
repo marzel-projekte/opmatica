@@ -1,6 +1,8 @@
 package com.icecheat.opmatica.client.ui.page;
 
 import com.icecheat.opmatica.client.easymarket.EasyPlaceMarket;
+import com.icecheat.opmatica.client.history.Drafts;
+import com.icecheat.opmatica.client.history.Drafts.Draft;
 import com.icecheat.opmatica.client.library.SchematicInfo;
 import com.icecheat.opmatica.client.spraycan.SprayCanHandler;
 import com.icecheat.opmatica.client.ui.HubHost;
@@ -29,14 +31,18 @@ public final class HomePage implements Page {
     private final Runnable openTools;
     private final Consumer<UUID> openPlacement;
     private final Consumer<SchematicInfo> openSchematic;
+    private final Consumer<Draft> openDraft, deleteDraft;
 
     /** @param openPlacement gets null to show all placements. */
-    public HomePage(HubHost host, List<Task> tasks, Runnable openTools, Consumer<UUID> openPlacement, Consumer<SchematicInfo> openSchematic) {
+    public HomePage(HubHost host, List<Task> tasks, Runnable openTools, Consumer<UUID> openPlacement, Consumer<SchematicInfo> openSchematic,
+                    Consumer<Draft> openDraft, Consumer<Draft> deleteDraft) {
         this.host = host;
         this.tasks = tasks;
         this.openTools = openTools;
         this.openPlacement = openPlacement;
         this.openSchematic = openSchematic;
+        this.openDraft = openDraft;
+        this.deleteDraft = deleteDraft;
     }
 
     @Override public String id() { return "home"; }
@@ -54,6 +60,16 @@ public final class HomePage implements Page {
             if (card(ui, "home/task/" + task.id(), card, task.icon(), Ui.t(text), Ui.t(text + ".text"), 12)) task.open().run();
         }
         y += (tasks.size() + perRow - 1) / perRow * (72 + GAP) + 14;
+
+        List<Draft> drafts = Drafts.waiting();
+        if (!drafts.isEmpty()) {
+            y = headline(ui, area, y, "draft.title");
+            for (Draft draft : drafts) {
+                draftRow(ui, new Rect(area.x(), y, area.w(), 68), draft);
+                y += 76;
+            }
+            y += 16;
+        }
 
         List<Placed> placed = host.placements().placed();
         if (!placed.isEmpty()) {
@@ -98,6 +114,24 @@ public final class HomePage implements Page {
             host.saveConfig();
         }
         return y + 72 - area.y();
+    }
+
+    private void draftRow(Ui ui, Rect card, Draft draft) {
+        String id = "home/draft/" + draft.time();
+        ui.card(card);
+        Rect cover = new Rect(card.x() + 10, card.y() + 10, card.h() - 20, card.h() - 20);
+        SchematicTile.cover(ui, cover, host.library(), draft.info());
+        float right = card.right() - 46;
+        if (ui.quietButton(id + "/delete", new Rect(right, card.centerY() - 16, 32, 32), Icon.TRASH, Ui.t("draft.delete"), Theme.TEXT_SECONDARY, true)) {
+            deleteDraft.accept(draft);
+        }
+        float width = ui.buttonWidth(Ui.t("draft.open"));
+        right -= width + 6;
+        if (ui.button(id + "/open", new Rect(right, card.centerY() - 16, width, 32), Ui.t("draft.open"), Ui.ButtonStyle.ACCENT)) openDraft.accept(draft);
+        float x = cover.right() + 12;
+        ui.textFit(draft.title(), TextStyle.HEADLINE, x, card.centerY() - 10, right - 12 - x, Theme.TEXT);
+        ui.textFit(Ui.t(draft.place() == null ? "draft.editor" : "draft.player", SchematicTile.when(draft.time())), TextStyle.CAPTION, x, card.centerY() + 12,
+                right - 12 - x, Theme.TEXT_SECONDARY);
     }
 
     /** Returns where the content below the headline begins. */
