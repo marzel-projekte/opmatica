@@ -2,6 +2,7 @@ package com.icecheat.opmatica.mixin.client;
 
 import com.icecheat.opmatica.client.creative.CreativeMode;
 import com.icecheat.opmatica.client.progress.WorldChanges;
+import com.icecheat.opmatica.client.spraycan.SprayCanHandler;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.render.WorldRenderer;
@@ -10,6 +11,8 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.BlockView;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * There can be two worlds, but only one is drawn, and a copied plot lies exactly where the real one is. Changes in the
@@ -17,6 +20,9 @@ import org.spongepowered.asm.mixin.injection.At;
  */
 @Mixin(ClientWorld.class)
 public abstract class ClientWorldMixin {
+    @Inject(method = "handleBlockUpdate", at = @At("HEAD"))
+    private void opmatica$answer(BlockPos pos, BlockState state, int flags, CallbackInfo info) { SprayCanHandler.onServerBlock(pos, state); }
+
     private boolean opmatica$isShown() { return !CreativeMode.isHidden((ClientWorld) (Object) this); }
 
     @WrapWithCondition(method = "onChunkUnload(J)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/WorldRenderer;onChunkUnload(J)V"))

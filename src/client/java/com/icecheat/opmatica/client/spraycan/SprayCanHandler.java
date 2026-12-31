@@ -3,6 +3,7 @@ package com.icecheat.opmatica.client.spraycan;
 import com.google.common.collect.MapMaker;
 import com.icecheat.opmatica.client.OPMaticaClient;
 import com.icecheat.opmatica.client.creative.CreativeMode;
+import com.icecheat.opmatica.mixin.client.ClientWorldAccessor;
 import fi.dy.masa.litematica.data.DataManager;
 import fi.dy.masa.litematica.schematic.placement.SchematicPlacement;
 import fi.dy.masa.litematica.schematic.placement.SubRegionPlacement.RequiredEnabled;
@@ -11,20 +12,23 @@ import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import fi.dy.masa.litematica.world.WorldSchematic;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.network.PendingUpdateManager;
 import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.world.ClientWorld;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.NbtComponent;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtList;
-import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.registry.Registries;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Hand;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockBox;
@@ -32,15 +36,13 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
+import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 
 
 import java.util.*;
 
 public final class SprayCanHandler {
-
-    private static int cachedSpraySlot = -1;
-    private static String cachedSlotColor = null;
 
     public static final String PREFIX = "§c§lOPMATICA§8 » §b";
 
@@ -78,6 +80,7 @@ public final class SprayCanHandler {
     private static SpraySize spraySize = SpraySize.ONE_BY_ONE;
     private static String paintColor = "white";
 
+    private static final long ANSWER_NANOS = 1_000_000_000L;
     private static volatile boolean enabled = true;
     /** True while OPMatica itself uses a can. */
     private static boolean spraying = false;
@@ -85,6 +88,13 @@ public final class SprayCanHandler {
     private static boolean blocked = false;
     /** When OPMatica last used a can. */
     private static long sprayedAt = System.nanoTime();
+    /** The number of the last click whose colour is shown although the server has not answered yet, or -1. */
+    private static int unanswered = -1;
+    /** Blocks whose new colour the server has not confirmed yet, as they are on the server. They are sprayed again while the player looks at them. */
+    private static final Map<BlockPos, BlockState> unconfirmed = new HashMap<>();
+    /** While the key is held, a can from the inventory stays in this place of the hotbar. {@code takenFrom} is -1 without one. */
+    private static int takenFrom = -1, takenTo;
+    private static String takenColor;
 
     public static boolean isEnabled() { return enabled; }
     public static void setEnabled(boolean v) { enabled = v; }
@@ -195,7 +205,7 @@ public final class SprayCanHandler {
 
             if (forcedColor != null) {
                 String worldId = Registries.BLOCK
-                        .getId(client.world.getBlockState(pos).getBlock()).toString();
+                        .getId(onServer(client.world, pos).getBlock()).toString();
                 if (!isDyeable(worldId)) continue;
                 if (forcedColor.equals(extractColor(worldId))) continue;
                 needed = forcedColor;
@@ -205,7 +215,7 @@ public final class SprayCanHandler {
                         .getId(getSchematicBlockState(schematicWorld, pos).getBlock()).toString());
                 if (needed == null) continue;
                 String actual = extractColor(Registries.BLOCK
-                        .getId(client.world.getBlockState(pos).getBlock()).toString());
+                        .getId(onServer(client.world, pos).getBlock()).toString());
                 // Only blocks that already have a colour can be recoloured.
                 if (actual == null || needed.equals(actual)) continue;
             }
@@ -222,29 +232,76 @@ public final class SprayCanHandler {
             List<BlockHitResult> group = entry.getValue();
 
             int slot = findSprayCanSlot(player, color);
-            if (slot == -1) continue;
-
             if (slot >= 9) {
-                int syncId = player.currentScreenHandler.syncId;
-                client.interactionManager.clickSlot(syncId, slot, prev, SlotActionType.SWAP, player);
-                for (BlockHitResult h : group) {
-                    useCan(client, player, h);
-                }
-                client.interactionManager.clickSlot(syncId, slot, prev, SlotActionType.SWAP, player);
-            } else {
-                if (slot != prev) {
-                    player.getInventory().setSelectedSlot(slot);
-                    client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
-                }
-                for (BlockHitResult h : group) {
-                    useCan(client, player, h);
-                }
-                if (slot != prev) {
-                    player.getInventory().setSelectedSlot(prev);
-                    client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(prev));
-                }
+                // The last one goes back first, which can also move the one that is needed.
+                putBack(client, player);
+                slot = findSprayCanSlot(player, color);
             }
+            if (slot == -1) continue;
+            if (slot >= 9) {
+                swap(client, player, slot, prev);
+                takenFrom = slot;
+                takenTo = prev;
+                takenColor = color;
+                slot = prev;
+            }
+
+            // Minecraft tells the server about the slot itself, before the click and in the next tick.
+            player.getInventory().setSelectedSlot(slot);
+            for (BlockHitResult h : group) {
+                useCan(client, player, h);
+                showColor(client.world, player, h.getBlockPos(), color);
+            }
+            player.getInventory().setSelectedSlot(prev);
         }
+    }
+
+    private static void swap(MinecraftClient client, ClientPlayerEntity player, int slot, int hotbar) {
+        client.interactionManager.clickSlot(player.playerScreenHandler.syncId, slot, hotbar, SlotActionType.SWAP, player);
+    }
+
+    /** Puts the can from the inventory back to where it was. */
+    private static void putBack(MinecraftClient client, ClientPlayerEntity player) {
+        // With a chest open, the server does not accept clicks in the inventory.
+        if (takenFrom == -1 || player.currentScreenHandler != player.playerScreenHandler) return;
+        // Somebody may have moved it in the meantime.
+        if (isSprayCanOfColor(player.getInventory().getStack(takenTo), takenColor)) swap(client, player, takenFrom, takenTo);
+        takenFrom = -1;
+    }
+
+    /** Call it at the end of every client tick outside of the Player Mode, also while a screen is open. */
+    public static void tick(MinecraftClient client) {
+        if (client.player == null || client.world == null) return;
+        if (!OPMaticaClient.SPRAY_KEY.isPressed()) putBack(client, client.player);
+        // The server has ignored the click, so nothing else would take the colour back.
+        if (unanswered != -1 && System.nanoTime() - sprayedAt > ANSWER_NANOS) {
+            client.world.handlePlayerActionResponse(unanswered);
+            unanswered = -1;
+            unconfirmed.clear();
+        }
+    }
+
+    private static BlockState onServer(ClientWorld world, BlockPos pos) { return unconfirmed.getOrDefault(pos, world.getBlockState(pos)); }
+
+    /** The server has told what a block is now. */
+    public static void onServerBlock(BlockPos pos, BlockState state) {
+        // Many servers first repeat the old block and change it a bit later.
+        if (!unconfirmed.isEmpty() && unconfirmed.get(pos) != state) unconfirmed.remove(pos);
+    }
+
+    /** Shows the new colour at once. If the server answers something else, Minecraft takes the colour back. */
+    private static void showColor(ClientWorld world, ClientPlayerEntity player, BlockPos pos, String color) {
+        BlockState old = onServer(world, pos);
+        Identifier id = Registries.BLOCK.getId(old.getBlock());
+        String oldColor = extractColor(id.toString());
+        // Banners, beds and boxes are more than a colour.
+        if (oldColor == null || old.hasBlockEntity()) return;
+        Block block = Registries.BLOCK.get(id.withPath(path -> color + path.substring(oldColor.length())));
+        world.setBlockState(pos, block.getStateWithProperties(old), Block.NOTIFY_ALL | Block.FORCE_STATE);
+        PendingUpdateManager pending = ((ClientWorldAccessor) world).opmatica$getPendingUpdateManager();
+        pending.addPendingUpdate(pos, old, player);
+        unanswered = pending.getSequence();
+        unconfirmed.put(pos.toImmutable(), old);
     }
 
     private static void useCan(MinecraftClient client, ClientPlayerEntity player, BlockHitResult hit) {
@@ -328,22 +385,11 @@ public final class SprayCanHandler {
         return false;
     }
 
+    /** The can in the hand comes first, then the hotbar, then the inventory. -1 when there is none. */
     private static int findSprayCanSlot(ClientPlayerEntity player, String color) {
-
-        if (color.equals(cachedSlotColor) && cachedSpraySlot >= 0) {
-            ItemStack cached = player.getInventory().getStack(
-                    cachedSpraySlot < 9 ? cachedSpraySlot : cachedSpraySlot
-            );
-            if (isSprayCanOfColor(cached, color)) return cachedSpraySlot;
-        }
-
-        for (int s = 0; s < 9;  s++) if (isSprayCanOfColor(player.getInventory().getStack(s), color)) {
-            cachedSpraySlot = s; cachedSlotColor = color; return s;
-        }
-        for (int s = 9; s < 36; s++) if (isSprayCanOfColor(player.getInventory().getStack(s), color)) {
-            cachedSpraySlot = s; cachedSlotColor = color; return s;
-        }
-        cachedSpraySlot = -1; cachedSlotColor = null;
+        PlayerInventory inventory = player.getInventory();
+        if (isSprayCanOfColor(inventory.getSelectedStack(), color)) return inventory.getSelectedSlot();
+        for (int s = 0; s < 36; s++) if (isSprayCanOfColor(inventory.getStack(s), color)) return s;
         return -1;
     }
 

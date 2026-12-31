@@ -160,6 +160,7 @@ public class OPMaticaClient implements ClientModInitializer {
 
     private void onEndTick(MinecraftClient client) {
         CreativeMode.tick();
+        if (!CreativeMode.isActive()) SprayCanHandler.tick(client);
         if (client.player == null || client.currentScreen != null) return;
 
         boolean open = false;
